@@ -1,0 +1,133 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}\setmainfont{DejaVu Serif}\setmonofont{DejaVu Sans Mono}
+
+\renewcommand{\abstractname}{Аннотация}\renewcommand{\tablename}{Таблица}\renewcommand{\refname}{Список литературы}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs,url}
+\usepackage{amsmath,tikz}
+\usetikzlibrary{positioning}
+\usepackage[square]{natbib}
+\renewcommand{\figurename}{Рисунок}
+\title{Классификация тональности отзывов на казахском языке\\на датасете KazSAnDRA}
+\author{Sid}
+\date{December 2026}
+\begin{document}\sloppy
+\maketitle
+\begin{abstract}
+Решается задача бинарной классификации тональности отзывов на казахском языке. Сравниваются TF-IDF с логистической регрессией, XLM-RoBERTa, KazRoBERTa, RemBERT и их ансамбли. Лучший ансамбль получает на тесте KazSAnDRA macro F1 = 0.8173 против примерно 0.8143 у лучшей опубликованной модели. Преимущество небольшое (0.003) и получено на одном запуске. Код проекта: \url{https://github.com/Siddiq07AS/kazsandra-sentiment}.
+\end{abstract}
+\section{Introduction}
+Казахский относится к языкам с относительно небольшим числом размеченных ресурсов, а автоматический анализ отзывов нужен сервисам, чтобы быстро находить жалобы пользователей. Задача осложняется разговорными формами, опечатками и смешением языков. Особенность нашего подхода: вероятности трансформеров объединяются с моделью на символьных n-граммах, а веса и порог решения подбираются на validation.
+
+\subsection{Team}
+\textbf{Sid}: постановка задачи, запуск экспериментов, репозиторий и отчёт.
+
+\section{Related Work}
+\textbf{Ранние работы.} Narynov и Zharmagambetov \citep{a} использовали 30 тыс. русских и 10 тыс. казахских новостей; accuracy для казахского (72.8\%) оказалась заметно ниже, чем для русского (86.3\%). Abdullin и Ivanov \citep{i} применили рекуррентную сеть с двуязычными эмбеддингами и получили 58\% accuracy на казахском против 72\% на русском. Yergesh и др. \citep{j} развивали подход на правилах: морфологический анализ и словарь около 11 тыс. эмоциональных слов, заявленный результат 83\%.
+
+\textbf{Корпуса и трансферное обучение.} Mutanov и др. \citep{k} собрали новостные тексты с тремя классами тональности (80\,873 на русском и 15\,933 на казахском). Nugumanova и др. \citep{l} применили предобученные BERT-модели при очень малой обучающей выборке (30 примеров); multilingual BERT оказался лучше турецкого.
+
+\textbf{KazSAnDRA.} Yeshpanov и Varol \citep{b} отмечают, что открытых датасетов тональности на казахском до их работы не было. Они сравнили mBERT \citep{c}, XLM-R \citep{d}, RemBERT \citep{e} и mBART-50 \citep{f} на сбалансированных (over- и undersampling) и несбалансированной выборках. Лучший F1 для polarity classification равен 0.81 (XLM-R и RemBERT), для пятиклассовой классификации 0.39. Приведённые в таблице~\ref{t:res} результаты получены на несбалансированной выборке. Эти цифры получены на разных задачах и данных, поэтому результаты ранних работ нельзя напрямую сравнивать с нашими.
+
+\section{Model Description}
+\textbf{Предлагаемый подход: ансамбль.} Для $M$ моделей вероятность позитивного класса
+\[p(x)=\sum_{m=1}^{M}w_m\,p_m(x),\qquad \sum_m w_m=1,\ w_m\ge0,\]
+и $\hat y=1$, если $p(x)>t$. Веса и порог $t$ подбираются перебором по macro F1 только на validation (шаг весов 0.05 для двух и трёх моделей, 0.1 для четырёх). Ансамбль 2: XLM-R 0.6, TF-IDF 0.4, $t=0.63$. Ансамбль 3: XLM-R 0.25, KazRoBERTa 0.30, TF-IDF 0.45, $t=0.61$. Ансамбль 4: XLM-R 0, KazRoBERTa 0.1, RemBERT 0.5, TF-IDF 0.4, $t=0.63$, то есть фактически в нём участвуют три модели.
+
+Схема финального ансамбля показана на рисунке~\ref{f:m} (XLM-R получил нулевой вес).
+\begin{figure}[h]\centering
+\begin{tikzpicture}[b/.style={draw,rounded corners,align=center,minimum height=8mm,minimum width=30mm,font=\small},>=stealth]
+\node[b](x){Текст отзыва};
+\node[b,below=8mm of x](k){KazRoBERTa\\$w=0.1$};
+\node[b,left=6mm of k](r){RemBERT\\$w=0.5$};
+\node[b,right=6mm of k](t){TF-IDF + LogReg\\$w=0.4$};
+\node[b,below=8mm of k](s){Взвешенная сумма $p(x)$};
+\node[b,below=6mm of s](y){$p(x)>0.63$: позитивный, иначе негативный};
+\foreach \n in {r,k,t}{\draw[->](x)--(\n);\draw[->](\n)--(s);}
+\draw[->](s)--(y);
+\end{tikzpicture}
+\caption{Предлагаемый ансамбль.}\label{f:m}\end{figure}
+
+\section{Dataset}
+KazSAnDRA \citep{b} содержит 180\,064 отзыва с оценками от 1 до 5, собранных с сентября 2022 по сентябрь 2023 года.
+\begin{center}\begin{tabular}{lr}\toprule
+Источник & Отзывы\\\midrule
+Магазин Android-приложений (Appstore) & 135073\\ Маркетплейсы (Market) & 30289\\ Картографические сервисы (Mapping) & 8897\\ Книжный сервис (Bookstore) & 5805\\\bottomrule
+\end{tabular}\end{center}
+В отзывах встречаются кириллица и латиница, смешение казахского и русского языков, замена казахских букв русскими. Авторы удалили эмодзи и пунктуацию, привели текст к нижнему регистру, сократили повторы букв и удалили дубликаты по паре <<текст, оценка>>.
+
+\textbf{Постановка задачи.} Дан текст отзыва $x$, требуется предсказать метку $y\in\{0,1\}$. Оценки 1--2 считаются негативными ($y=0$), 4--5 позитивными ($y=1$), оценка 3 исключается. Используется разбиение авторов 80/10/10, поле \texttt{text\_cleaned}.
+\begin{center}\begin{tabular}{lrrr}\toprule
+Выборка & Всего & Позитивные & Негативные\\\midrule
+train & 134368 & 110417 & 23951\\ validation & 16796 & 13801 & 2995\\ test & 16797 & 13804 & 2993\\\bottomrule
+\end{tabular}\end{center}
+Датасет доступен для исследований по лицензии CC BY 4.0 и скачивается из репозитория авторов: \url{https://github.com/IS2AI/KazSAnDRA}.
+
+\section{Experiments}
+\subsection{Metrics}
+Классы несбалансированы (около 82\% позитивных), поэтому основная метрика macro F1:
+\[F_1^{macro}=\frac{F_1^{(0)}+F_1^{(1)}}{2},\qquad F_1=\frac{2PR}{P+R}.\]
+Дополнительно считаются accuracy, macro precision и macro recall.
+
+\subsection{Experiment Setup}
+Обучение проводилось в Google Colab на GPU T4, по одному запуску на модель. Использовано разбиение авторов датасета; validation служила для выбора весов и порога, test для оценки качества.
+
+\subsection{Baselines}
+\textbf{Конкурентный подход 1: TF-IDF и логистическая регрессия.} Символьные n-граммы длины 2--5 внутри слов (\texttt{char\_wb}, min\_df=3, до 300000 признаков, sublinear tf), C=4. Казахский язык агглютинативный: у слова много форм, и символьные n-граммы позволяют учитывать общие части этих форм, а также устойчивее к опечаткам.
+
+\textbf{Конкурентный подход 2: XLM-RoBERTa base} \citep{d}, многоязычный энкодер. В \citep{b} использовалась более крупная версия XLM-R.
+
+\textbf{Конкурентный подход 3: KazRoBERTa} \citep{g}, модель, обученная преимущественно на казахских текстах.
+
+\textbf{Конкурентный подход 4: RemBERT} \citep{e}, одна из лучших моделей в \citep{b}.
+
+XLM-R и KazRoBERTa дообучались 2 эпохи (batch size 32, learning rate $2\cdot10^{-5}$, 500 warmup steps). RemBERT из-за ограничения памяти GPU обучался 1 эпоху (batch size 8, накопление градиента 4, learning rate $10^{-5}$, 400 warmup steps, gradient checkpointing). Везде weight decay 0.01, максимальная длина 128, seed 42, несбалансированная выборка.
+
+\section{Results}
+\begin{table}[h]\centering\begin{tabular}{lcccc}\toprule
+Модель & Accuracy & Precision & Recall & F1\\\midrule
+\multicolumn{5}{l}{\textit{Опубликованные результаты \citep{b}}}\\
+mBERT & 0.89 & 0.82 & 0.79 & 0.80\\ XLM-R & 0.89 & 0.81 & 0.81 & 0.81\\ RemBERT & 0.89 & 0.81 & 0.82 & 0.81\\ mBART-50 & 0.89 & 0.82 & 0.78 & 0.80\\\midrule
+\multicolumn{5}{l}{\textit{Наши эксперименты}}\\
+TF-IDF + LogReg & 0.8825 & 0.8215 & 0.7426 & 0.7725\\
+XLM-RoBERTa & 0.8921 & 0.8272 & 0.7848 & 0.8034\\
+KazRoBERTa & 0.8920 & 0.8259 & 0.7868 & 0.8041\\
+RemBERT & 0.8957 & 0.8392 & 0.7820 & 0.8060\\
+Ансамбль 2 & 0.8909 & 0.8156 & 0.8074 & 0.8114\\
+Ансамбль 3 & 0.8931 & 0.8210 & 0.8062 & 0.8133\\
+\textbf{Ансамбль 4} & 0.8952 & 0.8242 & 0.8110 & \textbf{0.8173}\\\bottomrule
+\end{tabular}\caption{Качество на тестовой выборке (macro).}\label{t:res}\end{table}
+
+Ансамбль 4 повышает F1 на 0.0113 по сравнению с лучшей отдельной моделью (RemBERT), в основном за счёт recall. По матрице ошибок RemBERT из репозитория авторов \citep{h} macro F1 составляет около 0.8143, у нас 0.8173. Это лучший результат среди найденных нами опубликованных на этой задаче.
+
+\textbf{Ограничения.} Преимущество мало (0.003), каждая модель обучалась с одним seed, статистическая значимость не проверялась. Веса подбирались на validation, но решение добавить RemBERT принято после оценки предыдущих ансамблей на тесте.
+
+Примеры предсказаний базовой модели TF-IDF + LogReg на тесте приведены в таблице~\ref{t:s}. Ошибки встречаются на сравнениях с другим приложением и на отзывах со смешанной оценкой, где есть и похвала, и отрицание.
+\begin{table}[h]\centering\small\begin{tabular}{p{8.5cm}ccc}\toprule
+Отзыв & Метка & Прогноз & $p$\\\midrule
+өте керемет және бірге ойнаған қызықты & 1 & 1 & 0.99\\
+нашар əр уақытта жаңартасың қатады сапасы төмен & 0 & 0 & 0.07\\
+жумыс істемейді мулдем қашан кірсең праблемасы көп & 0 & 0 & 0.18\\
+тиктоктан қарағанда инстаграм қызық қои & 0 & 1 & 0.77\\
+маған ұнады біржағынан мегавайт жемейді & 1 & 0 & 0.37\\
+иа өше береді бірақ өте жаман емес & 1 & 0 & 0.49\\\bottomrule
+\end{tabular}\caption{Примеры работы базовой модели ($p$: вероятность позитивного класса).}\label{t:s}\end{table}
+
+\section{Conclusion}
+Ансамбль RemBERT, KazRoBERTa и символьной модели немного превосходит опубликованный результат на KazSAnDRA. Далее стоит провести несколько запусков с разными seed, проверить значимость бутстрэпом и проанализировать ошибки по доменам.
+
+\begin{thebibliography}{99}\small
+\bibitem[Narynov and Zharmagambetov(2016)]{a} S. Narynov, A. Zharmagambetov. On One Approach of Solving Sentiment Analysis Task for Kazakh and Russian Languages Using Deep Learning. ICCCI, 2016.
+\bibitem[Yeshpanov and Varol(2024)]{b} R. Yeshpanov, H. A. Varol. KazSAnDRA: Kazakh Sentiment Analysis Dataset of Reviews and Attitudes. LREC-COLING, 2024.
+\bibitem[Devlin et al.(2019)]{c} J. Devlin et al. BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. NAACL, 2019.
+\bibitem[Conneau et al.(2020)]{d} A. Conneau et al. Unsupervised Cross-lingual Representation Learning at Scale. ACL, 2020.
+\bibitem[Chung et al.(2021)]{e} H. W. Chung et al. Rethinking Embedding Coupling in Pre-trained Language Models. ICLR, 2021.
+\bibitem[Tang et al.(2020)]{f} Y. Tang et al. Multilingual Translation with Extensible Multilingual Pretraining and Finetuning. arXiv:2008.00401, 2020.
+\bibitem[kz-transformers(n.d.)]{g} kz-transformers. \url{https://huggingface.co/kz-transformers/kaz-roberta-conversational}
+\bibitem[IS2AI(n.d.)]{h} IS2AI. \url{https://github.com/IS2AI/KazSAnDRA}
+\bibitem[Abdullin and Ivanov(2017)]{i} Y. B. Abdullin, V. V. Ivanov. Deep Learning Model for Bilingual Sentiment Classification of Short Texts. 2017.
+\bibitem[Yergesh et al.(2019)]{j} B. Yergesh, G. Bekmanova, A. Sharipbay. Sentiment Analysis of Kazakh Text and Their Polarity. Web Intelligence, 2019.
+\bibitem[Mutanov et al.(2021)]{k} G. Mutanov, V. Karyukin, Z. Mamykova. Multi-Class Sentiment Analysis of Social Media Data with Machine Learning Algorithms. CMC, 2021.
+\bibitem[Nugumanova et al.(2022)]{l} A. Nugumanova, Y. Baiburin, Y. Alimzhanov. Sentiment Analysis of Reviews in Kazakh With Transfer Learning Techniques. SIST, 2022.
+\end{thebibliography}
+\end{document}
